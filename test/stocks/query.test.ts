@@ -1,9 +1,12 @@
 // ABOUTME: Tests for reading and writing the Stocks Page's query parameters.
 // ABOUTME: The query string is the Page's entire view state, so it must round-trip and tolerate bad input.
 import { expect, test } from "bun:test";
-import { encodeStocksQuery, parseStocksQuery } from "../../src/stocks/core/query";
+import { encodeStocksQuery, neighbouringQueries, parseStocksQuery, shownSymbols } from "../../src/stocks/core/query";
 
 const parse = (search: string) => parseStocksQuery(new URLSearchParams(search));
+const fail = (message: string): never => {
+  throw new Error(message);
+};
 
 test("reads symbols in the order given with the default period", () => {
   expect(parse("symbols=VT,VTI,VXUS")).toEqual({
@@ -11,6 +14,8 @@ test("reads symbols in the order given with the default period", () => {
     period: "1M",
     expanded: null,
     referencePrices: {},
+    start: null,
+    limit: 10,
   });
 });
 
@@ -22,9 +27,9 @@ test("drops symbols that could not be tickers", () => {
   expect(parse("symbols=VT,<script>,BRK.B")?.symbols).toEqual(["VT", "BRK.B"]);
 });
 
-test("keeps at most 20 symbols", () => {
-  const many = Array.from({ length: 30 }, (_, i) => `S${i}`).join(",");
-  expect(parse(`symbols=${many}`)?.symbols).toHaveLength(20);
+test("keeps at most 100 symbols", () => {
+  const many = Array.from({ length: 130 }, (_, i) => `S${i}`).join(",");
+  expect(parse(`symbols=${many}`)?.symbols).toHaveLength(100);
 });
 
 test("returns null when no usable symbols are given", () => {
@@ -42,13 +47,11 @@ test("expands only a symbol that is on the Page", () => {
   expect(parse("symbols=VT,VTI&expanded=NVDA")?.expanded).toBeNull();
 });
 
+const base = { symbols: ["VT", "VTI"], referencePrices: {}, start: null, limit: 10 };
+
 test("writes readable commas and omits defaults", () => {
-  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1M", expanded: null, referencePrices: {} })).toBe(
-    "symbols=VT,VTI",
-  );
-  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1W", expanded: "VTI", referencePrices: {} })).toBe(
-    "symbols=VT,VTI&period=1W&expanded=VTI",
-  );
+  expect(encodeStocksQuery({ ...base, period: "1M", expanded: null })).toBe("symbols=VT,VTI");
+  expect(encodeStocksQuery({ ...base, period: "1W", expanded: "VTI" })).toBe("symbols=VT,VTI&period=1W&expanded=VTI");
 });
 
 test("reads a Reference Price written after a symbol with @", () => {
@@ -68,13 +71,60 @@ test("the first mention of a repeated symbol decides its Reference Price", () =>
 });
 
 test("writes each Reference Price after its symbol", () => {
-  const query = { symbols: ["VT", "VTI"], period: "1M" as const, expanded: null, referencePrices: { VT: 156.5 } };
+  const query = { ...base, period: "1M" as const, expanded: null, referencePrices: { VT: 156.5 } };
   expect(encodeStocksQuery(query)).toBe("symbols=VT@156.5,VTI");
 });
 
 test("a query survives being written and read back", () => {
   const query = parse("symbols=VT@156.25,VTI&period=1Y&expanded=VT");
-  expect(parse(encodeStocksQuery(query ?? { symbols: [], period: "1M", expanded: null, referencePrices: {} }))).toEqual(
-    query,
-  );
+  expect(query && parse(encodeStocksQuery(query))).toEqual(query);
+});
+
+const letters = (count: number) => Array.from({ length: count }, (_, i) => `S${i}`);
+
+test("keeps every symbol of a long list and shows the first 10", () => {
+  const query = parse(`symbols=${letters(24).join(",")}`);
+  expect(query?.symbols).toHaveLength(24);
+  expect(query?.start).toBeNull();
+  expect(query?.limit).toBe(10);
+  expect(query && shownSymbols(query)).toEqual(letters(24).slice(0, 10));
+});
+
+test("start names the symbol the shown ones begin at", () => {
+  const query = parse(`symbols=${letters(24).join(",")}&start=s10`);
+  expect(query?.start).toBe("S10");
+  expect(query && shownSymbols(query)).toEqual(letters(24).slice(10, 20));
+});
+
+test("a start that is the first symbol or not in the list means the beginning", () => {
+  expect(parse("symbols=VT,VTI&start=VT")?.start).toBeNull();
+  expect(parse("symbols=VT,VTI&start=NVDA")?.start).toBeNull();
+});
+
+test("limit shows fewer symbols at a time, and never more than 10", () => {
+  const few = parse(`symbols=${letters(24).join(",")}&limit=4`);
+  expect(few && shownSymbols(few)).toEqual(letters(24).slice(0, 4));
+  for (const bad of ["11", "0", "-2", "2.5", "abc"]) {
+    expect(parse(`symbols=VT&limit=${bad}`)?.limit).toBe(10);
+  }
+});
+
+test("neighbouring queries step by the limit and stop at both ends", () => {
+  const all = `symbols=${letters(24).join(",")}`;
+  const at = (search: string) => {
+    const query = parse(all + search);
+    const { previous, next } = neighbouringQueries(query ?? fail("no query"));
+    return [previous && encodeStocksQuery(previous), next && encodeStocksQuery(next)];
+  };
+  expect(at("")).toEqual([null, `${all}&start=S10`]);
+  expect(at("&start=S10")).toEqual([all, `${all}&start=S20`]);
+  expect(at("&start=S20")).toEqual([`${all}&start=S10`, null]);
+  expect(at("&start=S3&limit=5")).toEqual([`${all}&limit=5`, `${all}&start=S8&limit=5`]);
+});
+
+test("writes start and limit only when they differ from the defaults", () => {
+  const query = parse("symbols=VT,VTI,VXUS&start=VTI&limit=2");
+  expect(query && encodeStocksQuery(query)).toBe("symbols=VT,VTI,VXUS&start=VTI&limit=2");
+  const plain = parse("symbols=VT,VTI,VXUS&start=VT&limit=10");
+  expect(plain && encodeStocksQuery(plain)).toBe("symbols=VT,VTI,VXUS");
 });

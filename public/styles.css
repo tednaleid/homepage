@@ -71,6 +71,21 @@ a {
   color: var(--muted);
 }
 
+.more {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 16px;
+  font-size: 0.85rem;
+}
+.more a {
+  font-weight: 600;
+}
+.more span {
+  color: var(--muted);
+}
+
 .cards {
   display: grid;
   grid-template-columns: 1fr;

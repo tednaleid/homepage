@@ -4,7 +4,7 @@ import { htmlResponse, renderLayout } from "../../site/layout";
 import { renderStocksPage } from "../adapters/stocksView";
 import { axisTicks } from "../core/axis";
 import { DEFAULT_PERIOD } from "../core/period";
-import { DEFAULT_SYMBOLS, encodeStocksQuery, parseStocksQuery } from "../core/query";
+import { DEFAULT_SYMBOLS, encodeStocksQuery, MAX_LIMIT, parseStocksQuery, shownSymbols } from "../core/query";
 import { buildTimeline } from "../core/timeline";
 import type { QuoteSource } from "../ports/QuoteSource";
 
@@ -21,12 +21,15 @@ export async function handleStocks(url: URL, deps: StocksPageDeps): Promise<Resp
       period: DEFAULT_PERIOD,
       expanded: null,
       referencePrices: {},
+      start: null,
+      limit: MAX_LIMIT,
     });
     return new Response(null, { status: 302, headers: { Location: `/stocks?${defaults}` } });
   }
 
-  const results = await Promise.allSettled(query.symbols.map((symbol) => deps.quotes.getSeries(symbol, query.period)));
-  const cards = query.symbols.map((symbol, index) => {
+  const symbols = shownSymbols(query);
+  const results = await Promise.allSettled(symbols.map((symbol) => deps.quotes.getSeries(symbol, query.period)));
+  const cards = symbols.map((symbol, index) => {
     const result = results[index];
     return { symbol, series: result?.status === "fulfilled" ? result.value : null };
   });
@@ -35,7 +38,5 @@ export async function handleStocks(url: URL, deps: StocksPageDeps): Promise<Resp
 
   const axis = axisTicks(query.period, timeline);
 
-  return htmlResponse(
-    renderLayout(`${query.symbols.join(", ")} stocks`, renderStocksPage({ query, cards, timeline, axis })),
-  );
+  return htmlResponse(renderLayout(`${symbols.join(", ")} stocks`, renderStocksPage({ query, cards, timeline, axis })));
 }

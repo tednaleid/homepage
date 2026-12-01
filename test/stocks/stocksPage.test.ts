@@ -213,3 +213,29 @@ test("every Card labels its Period baseline with the price it stands for", async
   const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
   expect(vt).toMatch(/<span class="baseline-label[^>]*>\$125\.00<\/span>/);
 });
+
+const twelve = Array.from({ length: 12 }, (_, i) => `S${i}`);
+
+test("a long list shows 10 Cards, reads only those Symbols, and links to the rest", async () => {
+  const html = await page(`?symbols=${twelve.join(",")}`, monthOf(...twelve.slice(0, 10)));
+  expect(html.match(/<article/g)).toHaveLength(10);
+  expect(html).not.toContain("No data");
+  expect(html).toContain("1 to 10 of 12");
+  expect(html).toContain(`href="/stocks?symbols=${twelve.join(",")}&amp;start=S10"`);
+});
+
+test("the rest of a long list links back to the beginning without a start", async () => {
+  const html = await page(`?symbols=${twelve.join(",")}&start=S10`, monthOf("S10", "S11"));
+  expect(html.match(/<article/g)).toHaveLength(2);
+  expect(html).toContain("11 to 12 of 12");
+  expect(html).toContain(`href="/stocks?symbols=${twelve.join(",")}"`);
+});
+
+test("a list that fits has no links to more Symbols", async () => {
+  expect(await page("?symbols=VT,VTI", monthOf("VT", "VTI"))).not.toContain('class="more"');
+});
+
+test("Period links keep the start and limit", async () => {
+  const html = await page("?symbols=VT,VTI,VXUS&start=VTI&limit=2", monthOf("VTI", "VXUS"));
+  expect(html).toContain('href="/stocks?symbols=VT,VTI,VXUS&amp;period=1W&amp;start=VTI&amp;limit=2"');
+});

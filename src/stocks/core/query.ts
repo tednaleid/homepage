@@ -8,9 +8,15 @@ export interface StocksQuery {
   expanded: string | null;
   /** Reference Price by Symbol, for the Symbols that have one. */
   referencePrices: Record<string, number>;
+  /** The Symbol the shown ones begin at; null for the first. */
+  start: string | null;
+  /** How many Symbols are shown at a time. */
+  limit: number;
 }
 
-export const MAX_SYMBOLS = 20;
+export const MAX_SYMBOLS = 100;
+/** The most Symbols one response can read within the Worker's allowance of outbound calls. */
+export const MAX_LIMIT = 10;
 export const DEFAULT_SYMBOLS = ["VT", "VTI", "VXUS"];
 
 const SYMBOL_PATTERN = /^[A-Z0-9.-]{1,10}$/;
@@ -29,11 +35,38 @@ export function parseStocksQuery(params: URLSearchParams): StocksQuery | null {
   }
   if (symbols.length === 0) return null;
   const expanded = params.get("expanded")?.trim().toUpperCase() ?? null;
+  const start = params.get("start")?.trim().toUpperCase();
+  const limit = Number(params.get("limit"));
   return {
     symbols,
     period: parsePeriod(params.get("period")),
     expanded: expanded !== null && symbols.includes(expanded) ? expanded : null,
     referencePrices,
+    start: start !== undefined && symbols.indexOf(start) > 0 ? start : null,
+    limit: Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT ? limit : MAX_LIMIT,
+  };
+}
+
+function startIndex(query: StocksQuery): number {
+  return query.start === null ? 0 : query.symbols.indexOf(query.start);
+}
+
+/** The Symbols this response shows: at most the limit, beginning at the start. */
+export function shownSymbols(query: StocksQuery): string[] {
+  const first = startIndex(query);
+  return query.symbols.slice(first, first + query.limit);
+}
+
+/** The queries showing the Symbols before and after the shown ones; null where there are none. */
+export function neighbouringQueries(query: StocksQuery): { previous: StocksQuery | null; next: StocksQuery | null } {
+  const first = startIndex(query);
+  const startingAt = (index: number): StocksQuery => ({
+    ...query,
+    start: index === 0 ? null : (query.symbols[index] ?? null),
+  });
+  return {
+    previous: first > 0 ? startingAt(Math.max(0, first - query.limit)) : null,
+    next: first + query.limit < query.symbols.length ? startingAt(first + query.limit) : null,
   };
 }
 
@@ -45,5 +78,7 @@ export function encodeStocksQuery(query: StocksQuery): string {
   const parts = [`symbols=${symbols.join(",")}`];
   if (query.period !== DEFAULT_PERIOD) parts.push(`period=${query.period}`);
   if (query.expanded !== null) parts.push(`expanded=${query.expanded}`);
+  if (query.start !== null) parts.push(`start=${query.start}`);
+  if (query.limit !== MAX_LIMIT) parts.push(`limit=${query.limit}`);
   return parts.join("&");
 }

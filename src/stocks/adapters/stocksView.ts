@@ -5,7 +5,7 @@ import type { AxisTick } from "../core/axis";
 import { type Change, changeDirection, changeFrom, formatChange, formatMoney } from "../core/change";
 import { chartGeometry } from "../core/chart";
 import { changeLabel, PERIODS } from "../core/period";
-import { encodeStocksQuery, type StocksQuery } from "../core/query";
+import { encodeStocksQuery, neighbouringQueries, type StocksQuery, shownSymbols } from "../core/query";
 import { LONGEST_KEPT_SILENCE_MS, type Timeline } from "../core/timeline";
 import type { Series } from "../ports/QuoteSource";
 
@@ -168,6 +168,17 @@ ${
 </article>`;
 }
 
+/** Says which Symbols of a long list are shown and links to the ones before and after them. */
+function renderMore(query: StocksQuery): string {
+  const shown = shownSymbols(query);
+  if (shown.length === query.symbols.length) return "";
+  const first = query.symbols.indexOf(shown[0] ?? "") + 1;
+  const { previous, next } = neighbouringQueries(query);
+  const link = (target: StocksQuery | null, label: string) =>
+    target ? `<a href="${href(target)}">${label}</a>` : `<span>${label}</span>`;
+  return `<nav class="more" aria-label="Symbols">${link(previous, "Previous")}<span class="shown">${first} to ${first + shown.length - 1} of ${query.symbols.length}</span>${link(next, "Next")}</nav>`;
+}
+
 export function renderStocksPage(data: StocksPageData): string {
   const asOfTimes = data.cards.flatMap((card) => (card.series ? [card.series.asOf] : []));
   const asOf = asOfTimes.length > 0 ? `<p class="as-of">As of ${formatAsOf(Math.max(...asOfTimes))}</p>` : "";
@@ -177,5 +188,6 @@ export function renderStocksPage(data: StocksPageData): string {
 <section class="cards">
 ${data.cards.map((card) => renderCard(data, card.symbol, card.series)).join("\n")}
 </section>
+${renderMore(data.query)}
 </main>`;
 }
