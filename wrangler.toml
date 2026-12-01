@@ -7,3 +7,7 @@ directory = "./public"
 
 [build]
 command = "bun run scripts/buildClient.ts"
+
+# Request logs, including query strings, are kept so usage of the Pages can be seen.
+[observability]
+enabled = true
