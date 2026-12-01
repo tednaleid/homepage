@@ -184,7 +184,7 @@ export function renderStocksPage(data: StocksPageData): string {
   const asOf = asOfTimes.length > 0 ? `<p class="as-of">As of ${formatAsOf(Math.max(...asOfTimes))}</p>` : "";
   return `<main class="stocks" data-period="${data.query.period}">
 <div class="toolbar">${renderPeriods(data.query)}${asOf}</div>
-<a id="set-reference" hidden></a>
+<a id="script-navigation" hidden></a>
 <section class="cards">
 ${data.cards.map((card) => renderCard(data, card.symbol, card.series)).join("\n")}
 </section>

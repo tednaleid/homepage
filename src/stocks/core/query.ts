@@ -73,6 +73,16 @@ export function neighbouringQueries(query: StocksQuery): { previous: StocksQuery
   };
 }
 
+/** Moves a shown Symbol to a position among the shown ones, leaving the same stretch of the list shown. */
+export function moveShownSymbol(query: StocksQuery, symbol: string, position: number): StocksQuery {
+  const shown = shownSymbols(query);
+  if (!shown.includes(symbol)) return query;
+  const first = startIndex(query);
+  const symbols = query.symbols.filter((other) => other !== symbol);
+  symbols.splice(first + Math.max(0, Math.min(position, shown.length - 1)), 0, symbol);
+  return { ...query, symbols, start: first === 0 ? null : (symbols[first] ?? null) };
+}
+
 export function encodeStocksQuery(query: StocksQuery): string {
   const symbols = query.symbols.map((symbol) => {
     const price = query.referencePrices[symbol];

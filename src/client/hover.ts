@@ -2,7 +2,9 @@
 // ABOUTME: Listens on the document so it keeps working after the Page body is swapped by navigation.
 import { changeDirection, changeFrom, formatChange, formatMoney } from "../stocks/core/change";
 import { type HoverPoint, nearestPoint } from "../stocks/core/chart";
-import { encodeStocksQuery, parseStocksQuery } from "../stocks/core/query";
+import { parseStocksQuery } from "../stocks/core/query";
+import { navigate } from "./navigate";
+import "./reorder";
 
 const parsed = new WeakMap<Element, HoverPoint[]>();
 
@@ -76,18 +78,15 @@ function onPointer(event: PointerEvent): void {
   else clear();
 }
 
-/** Navigates through a link already on the Page, so the change goes through the same swap as every other link. */
 function setReferencePrice(event: MouseEvent): void {
   if ((event as PointerEvent).pointerType !== "mouse") return;
   const under = chartUnder(event);
   const symbol = under?.chart.closest<HTMLElement>(".card")?.dataset.symbol;
   const point = under ? nearestPoint(pointsOf(under.chart), under.at) : null;
   const query = parseStocksQuery(new URLSearchParams(location.search));
-  const link = document.querySelector<HTMLAnchorElement>("#set-reference");
-  if (!symbol || !point || !query || !link) return;
+  if (!symbol || !point || !query) return;
   query.referencePrices[symbol] = point[1];
-  link.href = `/stocks?${encodeStocksQuery(query)}`;
-  link.click();
+  navigate(query);
 }
 
 document.addEventListener("pointermove", onPointer);

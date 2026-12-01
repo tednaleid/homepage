@@ -112,6 +112,22 @@ a {
 .card.missing {
   display: block;
 }
+@media (hover: hover) {
+  .card > .info,
+  .card.missing {
+    cursor: grab;
+  }
+}
+.card.dragging {
+  opacity: 0.55;
+  border-style: dashed;
+  border-color: var(--muted);
+}
+body.reordering,
+body.reordering * {
+  cursor: grabbing;
+  user-select: none;
+}
 .card.up {
   --trend: var(--up);
 }

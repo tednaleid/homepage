@@ -1,7 +1,13 @@
 // ABOUTME: Tests for reading and writing the Stocks Page's query parameters.
 // ABOUTME: The query string is the Page's entire view state, so it must round-trip and tolerate bad input.
 import { expect, test } from "bun:test";
-import { encodeStocksQuery, neighbouringQueries, parseStocksQuery, shownSymbols } from "../../src/stocks/core/query";
+import {
+  encodeStocksQuery,
+  moveShownSymbol,
+  neighbouringQueries,
+  parseStocksQuery,
+  shownSymbols,
+} from "../../src/stocks/core/query";
 
 const parse = (search: string) => parseStocksQuery(new URLSearchParams(search));
 const fail = (message: string): never => {
@@ -127,4 +133,25 @@ test("writes start and limit only when they differ from the defaults", () => {
   expect(query && encodeStocksQuery(query)).toBe("symbols=VT,VTI,VXUS&start=VTI&limit=2");
   const plain = parse("symbols=VT,VTI,VXUS&start=VT&limit=8");
   expect(plain && encodeStocksQuery(plain)).toBe("symbols=VT,VTI,VXUS");
+});
+
+test("moving a shown symbol reorders the list and keeps Reference Prices", () => {
+  const query = parse("symbols=VT@156,VTI,VXUS&period=1Y") ?? fail("no query");
+  expect(encodeStocksQuery(moveShownSymbol(query, "VXUS", 0))).toBe("symbols=VXUS,VT@156,VTI&period=1Y");
+  expect(encodeStocksQuery(moveShownSymbol(query, "VT", 2))).toBe("symbols=VTI,VXUS,VT@156&period=1Y");
+  expect(moveShownSymbol(query, "VTI", 1).symbols).toEqual(query.symbols);
+});
+
+test("a position is counted among the shown symbols, and the same stretch of the list stays shown", () => {
+  const query = parse("symbols=A,B,C,D,E,F&start=C&limit=3") ?? fail("no query");
+  const moved = moveShownSymbol(query, "C", 2);
+  expect(moved.symbols).toEqual(["A", "B", "D", "E", "C", "F"]);
+  expect(moved.start).toBe("D");
+  expect(shownSymbols(moved)).toEqual(["D", "E", "C"]);
+});
+
+test("moving a symbol that is not shown, or past the shown ones, changes nothing it should not", () => {
+  const query = parse("symbols=A,B,C,D,E,F&start=C&limit=3") ?? fail("no query");
+  expect(moveShownSymbol(query, "A", 1)).toEqual(query);
+  expect(moveShownSymbol(query, "C", 9).symbols).toEqual(["A", "B", "D", "E", "C", "F"]);
 });
