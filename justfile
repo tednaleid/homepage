@@ -42,14 +42,24 @@ build:
 serve: build
     bunx wrangler dev
 
-# Deploy the Worker and its static assets to Cloudflare
-deploy: check
+# Publish the Worker and its static assets to Cloudflare without running the gate (CI runs it first)
+publish:
     bunx wrangler deploy
 
-# Install the pre-commit hook that runs the gate
+# Run the gate, then publish to Cloudflare from this machine
+deploy: check publish
+
+# Install git pre-commit hook that runs all checks before each commit
 install-hooks:
-    printf '#!/usr/bin/env bash\nexec just check\n' > .git/hooks/pre-commit
-    chmod +x .git/hooks/pre-commit
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hook=".git/hooks/pre-commit"
+    cat > "$hook" << 'HOOK'
+    #!/bin/sh
+    just check
+    HOOK
+    chmod +x "$hook"
+    echo "Installed pre-commit hook: $hook"
 
 clean:
     rm -rf node_modules .wrangler public/hover.js public/htmx.min.js

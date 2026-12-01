@@ -18,7 +18,16 @@ A personal site of public utility Pages served by one Cloudflare Worker. Vocabul
 
 ## Commands
 
-Use the `justfile`: `just check` is the gate (format, tests, lint, types), `just serve` runs the site locally, `just live` checks the real quote endpoints, `just deploy` publishes.
+Use the `justfile`:
+
+- `just check` is the gate (format, tests, lint, types). CI runs it, and `just install-hooks` makes it a pre-commit hook.
+- `just test` runs the offline tests only; `just live` checks the real quote endpoints.
+- `just serve` runs the site locally.
+- `just clean` removes dependencies and build output. Use it instead of a bare `rm -rf`.
+
+Red/green testing: write a failing test before implementing, then make it pass. Every commit should pass `just check`.
+
+Pushing to `main` deploys: CI runs `just check` and, if it passes, `just publish`. `just deploy` does the same from a laptop.
 
 ## Adding a Page
 
