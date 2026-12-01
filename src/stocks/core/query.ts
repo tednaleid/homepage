@@ -15,8 +15,11 @@ export interface StocksQuery {
 }
 
 export const MAX_SYMBOLS = 100;
-/** The most Symbols one response can read within the Worker's allowance of outbound calls. */
-export const MAX_LIMIT = 10;
+/**
+ * The most Symbols one response can read. A Worker gets 50 outbound calls per response, and a Symbol with
+ * nothing cached uses six: a cache read, a fetch, and a cache write for its name and again for its prices.
+ */
+export const MAX_LIMIT = 8;
 export const DEFAULT_SYMBOLS = ["VT", "VTI", "VXUS"];
 
 const SYMBOL_PATTERN = /^[A-Z0-9.-]{1,10}$/;

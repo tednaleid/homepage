@@ -216,18 +216,18 @@ test("every Card labels its Period baseline with the price it stands for", async
 
 const twelve = Array.from({ length: 12 }, (_, i) => `S${i}`);
 
-test("a long list shows 10 Cards, reads only those Symbols, and links to the rest", async () => {
-  const html = await page(`?symbols=${twelve.join(",")}`, monthOf(...twelve.slice(0, 10)));
-  expect(html.match(/<article/g)).toHaveLength(10);
+test("a long list shows 8 Cards, reads only those Symbols, and links to the rest", async () => {
+  const html = await page(`?symbols=${twelve.join(",")}`, monthOf(...twelve.slice(0, 8)));
+  expect(html.match(/<article/g)).toHaveLength(8);
   expect(html).not.toContain("No data");
-  expect(html).toContain("1 to 10 of 12");
-  expect(html).toContain(`href="/stocks?symbols=${twelve.join(",")}&amp;start=S10"`);
+  expect(html).toContain("1 to 8 of 12");
+  expect(html).toContain(`href="/stocks?symbols=${twelve.join(",")}&amp;start=S8"`);
 });
 
 test("the rest of a long list links back to the beginning without a start", async () => {
-  const html = await page(`?symbols=${twelve.join(",")}&start=S10`, monthOf("S10", "S11"));
-  expect(html.match(/<article/g)).toHaveLength(2);
-  expect(html).toContain("11 to 12 of 12");
+  const html = await page(`?symbols=${twelve.join(",")}&start=S8`, monthOf("S8", "S9", "S10", "S11"));
+  expect(html.match(/<article/g)).toHaveLength(4);
+  expect(html).toContain("9 to 12 of 12");
   expect(html).toContain(`href="/stocks?symbols=${twelve.join(",")}"`);
 });
 
