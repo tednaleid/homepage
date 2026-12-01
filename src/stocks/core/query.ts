@@ -6,6 +6,8 @@ export interface StocksQuery {
   symbols: string[];
   period: Period;
   expanded: string | null;
+  /** Reference Price by Symbol, for the Symbols that have one. */
+  referencePrices: Record<string, number>;
 }
 
 export const MAX_SYMBOLS = 20;
@@ -15,19 +17,32 @@ const SYMBOL_PATTERN = /^[A-Z0-9.-]{1,10}$/;
 
 /** Returns null when the link names no usable Symbols. */
 export function parseStocksQuery(params: URLSearchParams): StocksQuery | null {
-  const requested = (params.get("symbols") ?? "").split(",").map((symbol) => symbol.trim().toUpperCase());
-  const symbols = [...new Set(requested.filter((symbol) => SYMBOL_PATTERN.test(symbol)))].slice(0, MAX_SYMBOLS);
+  const symbols: string[] = [];
+  const referencePrices: Record<string, number> = {};
+  for (const entry of (params.get("symbols") ?? "").split(",")) {
+    const [rawSymbol = "", rawPrice = ""] = entry.split("@");
+    const symbol = rawSymbol.trim().toUpperCase();
+    if (!SYMBOL_PATTERN.test(symbol) || symbols.includes(symbol) || symbols.length === MAX_SYMBOLS) continue;
+    symbols.push(symbol);
+    const price = Number(rawPrice);
+    if (rawPrice.trim() !== "" && Number.isFinite(price) && price > 0) referencePrices[symbol] = price;
+  }
   if (symbols.length === 0) return null;
   const expanded = params.get("expanded")?.trim().toUpperCase() ?? null;
   return {
     symbols,
     period: parsePeriod(params.get("period")),
     expanded: expanded !== null && symbols.includes(expanded) ? expanded : null,
+    referencePrices,
   };
 }
 
 export function encodeStocksQuery(query: StocksQuery): string {
-  const parts = [`symbols=${query.symbols.join(",")}`];
+  const symbols = query.symbols.map((symbol) => {
+    const price = query.referencePrices[symbol];
+    return price === undefined ? symbol : `${symbol}@${Number(price.toFixed(4))}`;
+  });
+  const parts = [`symbols=${symbols.join(",")}`];
   if (query.period !== DEFAULT_PERIOD) parts.push(`period=${query.period}`);
   if (query.expanded !== null) parts.push(`expanded=${query.expanded}`);
   return parts.join("&");

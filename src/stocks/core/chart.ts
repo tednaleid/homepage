@@ -14,6 +14,8 @@ export interface Run {
 export interface ChartGeometry {
   runs: Run[];
   baselineY: number;
+  /** Null when the Card has no Reference Price. */
+  referenceY: number | null;
   hoverPoints: HoverPoint[];
 }
 
@@ -21,7 +23,12 @@ export interface ChartInput {
   points: { time: number; price: number }[];
   timeline: Timeline;
   baseline: number;
+  referencePrice?: number;
   dimExtendedHours: boolean;
+  /** Draw a gap between prices longer than this many milliseconds as a flat line followed by a step. */
+  holdThroughSilencesLongerThan?: number;
+  /** Price to draw from the start of the Timeline until the first price, when the first price comes later. */
+  leadInPrice?: number;
   width: number;
   height: number;
   padding: number;
@@ -39,24 +46,34 @@ export function chartGeometry(input: ChartInput): ChartGeometry {
     .map((point) => ({ ...point, at: position(timeline, point.time) }))
     .filter((point) => point.at >= 0 && point.at <= 1);
 
-  const prices = [baseline, ...visible.map((point) => point.price)];
+  const first = visible[0];
+  const drawn =
+    input.leadInPrice !== undefined && first && first.at > 0
+      ? [{ time: timeline.start, price: input.leadInPrice, at: 0 }, ...visible]
+      : visible;
+
+  const prices = [baseline, ...drawn.map((point) => point.price)];
+  if (input.referencePrice !== undefined) prices.push(input.referencePrice);
   const low = Math.min(...prices);
   const high = Math.max(...prices);
   const y = (price: number) =>
     round(high === low ? height / 2 : padding + ((high - price) / (high - low)) * (height - 2 * padding), 1);
-  const coordinate = (point: { at: number; price: number }) => `${round(point.at * width, 1)},${y(point.price)}`;
+  const x = (point: { at: number }) => round(point.at * width, 1);
+  const coordinate = (point: { at: number; price: number }) => `${x(point)},${y(point.price)}`;
+  const holdLongerThan = input.holdThroughSilencesLongerThan ?? Number.POSITIVE_INFINITY;
 
   const runs: Run[] = [];
-  let previous: (typeof visible)[number] | undefined;
-  for (const point of visible) {
+  let previous: (typeof drawn)[number] | undefined;
+  for (const point of drawn) {
     const extended = input.dimExtendedHours && isExtendedHours(point.time);
     const current = runs.at(-1);
-    if (current && current.extended === extended) {
-      current.path += ` L${coordinate(point)}`;
-    } else if (previous) {
-      runs.push({ path: `M${coordinate(previous)} L${coordinate(point)}`, extended });
-    } else {
+    if (!previous) {
       runs.push({ path: `M${coordinate(point)}`, extended });
+    } else {
+      const held = point.time - previous.time > holdLongerThan ? ` L${x(point)},${y(previous.price)}` : "";
+      const lineTo = `${held} L${coordinate(point)}`;
+      if (current && current.extended === extended) current.path += lineTo;
+      else runs.push({ path: `M${coordinate(previous)}${lineTo}`, extended });
     }
     previous = point;
   }
@@ -64,6 +81,7 @@ export function chartGeometry(input: ChartInput): ChartGeometry {
   return {
     runs,
     baselineY: y(baseline),
+    referenceY: input.referencePrice === undefined ? null : y(input.referencePrice),
     hoverPoints: visible.map((point) => [round(point.at, 4), point.price, point.time]),
   };
 }

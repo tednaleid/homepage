@@ -16,7 +16,12 @@ export interface StocksPageDeps {
 export async function handleStocks(url: URL, deps: StocksPageDeps): Promise<Response> {
   const query = parseStocksQuery(url.searchParams);
   if (!query) {
-    const defaults = encodeStocksQuery({ symbols: DEFAULT_SYMBOLS, period: DEFAULT_PERIOD, expanded: null });
+    const defaults = encodeStocksQuery({
+      symbols: DEFAULT_SYMBOLS,
+      period: DEFAULT_PERIOD,
+      expanded: null,
+      referencePrices: {},
+    });
     return new Response(null, { status: 302, headers: { Location: `/stocks?${defaults}` } });
   }
 

@@ -126,3 +126,84 @@ test("there is no nearest point where the chart is empty", () => {
   expect(nearestPoint(points, 0.9)).toBeNull();
   expect(nearestPoint([], 0.5)).toBeNull();
 });
+
+test("holds the last price flat through a silence, then steps to the next price", () => {
+  const geometry = chartGeometry({
+    points: [
+      { time: 0, price: 10 },
+      { time: 50, price: 20 },
+      { time: 60, price: 10 },
+    ],
+    timeline,
+    baseline: 10,
+    dimExtendedHours: false,
+    holdThroughSilencesLongerThan: 20,
+    ...size,
+  });
+  expect(geometry.runs[0]?.path).toBe("M0,90 L100,90 L100,10 L120,90");
+});
+
+test("leads in from the start of the Timeline at the given price when the first price comes later", () => {
+  const geometry = chartGeometry({
+    points: [
+      { time: 50, price: 20 },
+      { time: 60, price: 10 },
+    ],
+    timeline,
+    baseline: 10,
+    dimExtendedHours: false,
+    holdThroughSilencesLongerThan: 20,
+    leadInPrice: 15,
+    ...size,
+  });
+  expect(geometry.runs[0]?.path).toBe("M0,50 L100,50 L100,10 L120,90");
+});
+
+test("the lead-in is drawn but cannot be hovered, since it is not a traded price", () => {
+  const geometry = chartGeometry({
+    points: [{ time: 50, price: 20 }],
+    timeline,
+    baseline: 10,
+    dimExtendedHours: false,
+    leadInPrice: 15,
+    ...size,
+  });
+  expect(geometry.hoverPoints).toEqual([[0.5, 20, 50]]);
+});
+
+test("there is no lead-in when the first price is at the start of the Timeline", () => {
+  const geometry = chartGeometry({
+    points: [
+      { time: 0, price: 20 },
+      { time: 100, price: 10 },
+    ],
+    timeline,
+    baseline: 10,
+    dimExtendedHours: false,
+    leadInPrice: 15,
+    ...size,
+  });
+  expect(geometry.runs[0]?.path).toBe("M0,10 L200,90");
+});
+
+test("a Reference Price is part of the price range and gets its own height beside the baseline", () => {
+  const geometry = chartGeometry({
+    points: [
+      { time: 0, price: 20 },
+      { time: 100, price: 20 },
+    ],
+    timeline,
+    baseline: 10,
+    referencePrice: 30,
+    dimExtendedHours: false,
+    ...size,
+  });
+  expect(geometry.baselineY).toBe(90);
+  expect(geometry.referenceY).toBe(10);
+  expect(geometry.runs[0]?.path).toBe("M0,50 L200,50");
+});
+
+test("there is no reference height without a Reference Price", () => {
+  const geometry = chartGeometry({ points: [], timeline, baseline: 10, dimExtendedHours: false, ...size });
+  expect(geometry.referenceY).toBeNull();
+});

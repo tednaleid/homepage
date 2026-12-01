@@ -47,3 +47,7 @@ _Avoid_: 24 hour market, night hours
 **Listing Date**:
 The first day a Symbol traded. A Card whose Symbol was listed after the start of the Timeline is empty before this date and measures its Period Change from it.
 _Avoid_: IPO date, inception
+
+**Reference Price**:
+A price chosen for one Symbol, such as a purchase price, that its Card measures against on every Period in place of the price at the start of the Period.
+_Avoid_: Cost basis, custom baseline, target

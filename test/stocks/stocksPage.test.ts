@@ -149,3 +149,67 @@ test("every Card has time labels under its chart, starting at the origin", async
   const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
   expect(vt).toContain('<div class="axis" aria-hidden="true"><span style="left:0%">Nov 1</span>');
 });
+
+const withReference = () =>
+  page("?symbols=VT@100,VTI&period=1W", new FakeQuoteSource().add("1W", series("VT")).add("1W", series("VTI")));
+
+test("a Card with a Reference Price adds the change from it as a third figure", async () => {
+  const vt = card(await withReference(), "VT");
+  expect(vt).toContain("Past week");
+  expect(vt).toMatch(/class="change up">\+\$10\.00 \(\+10\.00%\) <span class="label">From \$100\.00<\/span>/);
+  expect(card(await withReference(), "VTI")).not.toContain("From $");
+});
+
+test("a Reference Price is what the hover readout and the Card's colour measure from", async () => {
+  const vt = card(await withReference(), "VT");
+  expect(vt).toContain('data-baseline="100"');
+  expect(vt).toMatch(/class="card up"/);
+  expect(card(await withReference(), "VTI")).toMatch(/class="card down"/);
+});
+
+test("links keep Reference Prices, and a Card offers a link that clears its own", async () => {
+  const html = await withReference();
+  expect(html).toContain('href="/stocks?symbols=VT@100,VTI&amp;period=1Y"');
+  expect(card(html, "VT")).toContain('href="/stocks?symbols=VT,VTI&amp;period=1W" aria-label="Clear reference price"');
+});
+
+const HOUR = 3_600_000;
+const weekStart = easternToEpoch(2026, 11, 24, 14, 6);
+const hourly = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => ({
+    time: weekStart + (from + index) * HOUR,
+    price: 100 + index,
+  }));
+
+function weekWithLateStarter(listingDate: number): Promise<string> {
+  const quotes = new FakeQuoteSource()
+    .add("1W", series("FULL", { points: hourly(0, 5) }))
+    .add("1W", series("LATE", { points: hourly(3, 5), listingDate }));
+  return page("?symbols=FULL,LATE&period=1W", quotes);
+}
+
+test("on 1W a Symbol whose prices start late is led in from the left edge at the Period's starting price", async () => {
+  const late = card(await weekWithLateStarter(easternToEpoch(2001, 5, 31, 0, 0)), "LATE");
+  expect(late).toContain('<path class="run" d="M0,');
+});
+
+test("a Symbol listed during the Period stays empty before its Listing Date", async () => {
+  const late = card(await weekWithLateStarter(weekStart + 2 * HOUR), "LATE");
+  expect(late).toContain('<path class="run" d="M');
+  expect(late).not.toContain('<path class="run" d="M0,');
+});
+
+test("a Card with a Reference Price draws it as its own labelled line alongside the Period baseline", async () => {
+  const html = await withReference();
+  const vt = card(html, "VT");
+  expect(vt).toContain('<line class="baseline"');
+  expect(vt).toContain('<line class="reference"');
+  expect(vt).toMatch(/<span class="reference-label[^>]*>\$100\.00<\/span>/);
+  expect(card(html, "VTI")).toContain('<line class="baseline"');
+  expect(card(html, "VTI")).not.toContain("reference");
+});
+
+test("every Card labels its Period baseline with the price it stands for", async () => {
+  const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
+  expect(vt).toMatch(/<span class="baseline-label[^>]*>\$125\.00<\/span>/);
+});

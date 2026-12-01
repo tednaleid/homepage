@@ -6,7 +6,7 @@ import { type Change, changeDirection, changeFrom, formatChange, formatMoney } f
 import { chartGeometry } from "../core/chart";
 import { changeLabel, PERIODS } from "../core/period";
 import { encodeStocksQuery, type StocksQuery } from "../core/query";
-import type { Timeline } from "../core/timeline";
+import { LONGEST_KEPT_SILENCE_MS, type Timeline } from "../core/timeline";
 import type { Series } from "../ports/QuoteSource";
 
 export interface CardData {
@@ -59,6 +59,12 @@ function renderAxis(axis: AxisTick[]): string {
   return `<div class="axis" aria-hidden="true">${labels.join("")}</div>`;
 }
 
+/** A price label sitting just above a horizontal line of the chart. */
+function renderLevelLabel(className: string, y: number, price: number): string {
+  const top = Number(((y / CHART_HEIGHT) * 100).toFixed(1));
+  return `<span class="${className}" style="top:${top}%">${formatMoney(price)}</span>`;
+}
+
 function renderTitle(query: StocksQuery, symbol: string, name: string): string {
   const expanded = query.expanded === symbol ? null : symbol;
   return `<a class="title" href="${href({ ...query, expanded })}"><span class="symbol">${escapeHtml(symbol)}</span> <span class="name">${escapeHtml(name)}</span></a>`;
@@ -90,16 +96,27 @@ function renderCard(data: StocksPageData, symbol: string, series: Series | null)
   const periodLabel = listedWithinTimeline
     ? `Since ${dateFormat.format(series.listingDate ?? 0)}`
     : changeLabel(query.period);
-  const changes =
-    query.period === "1D"
-      ? renderChange(dayChange, changeLabel("1D"))
-      : renderChange(dayChange, changeLabel("1D")) + renderChange(periodChange, periodLabel);
+  const referencePrice = query.referencePrices[symbol];
+  const baseline = referencePrice ?? series.periodBaseline;
+  const trend = changeFrom(series.price, baseline);
+  let changes = renderChange(dayChange, changeLabel("1D"));
+  if (query.period !== "1D") changes += renderChange(periodChange, periodLabel);
+  if (referencePrice !== undefined) {
+    const { [symbol]: _cleared, ...otherPrices } = query.referencePrices;
+    const clear = `<a class="clear-reference" href="${href({ ...query, referencePrices: otherPrices })}" aria-label="Clear reference price">&times;</a>`;
+    changes += `<span class="reference">${renderChange(trend, `From ${formatMoney(referencePrice)}`)}${clear}</span>`;
+  }
 
+  // On these Periods some Symbols have prices around the clock and others only in the regular Session.
+  const holdsPrices = query.period === "1W" || query.period === "1M";
   const geometry = chartGeometry({
     points: series.points,
     timeline,
     baseline: series.periodBaseline,
+    ...(referencePrice !== undefined && { referencePrice }),
     dimExtendedHours: query.period === "1D",
+    ...(holdsPrices && { holdThroughSilencesLongerThan: LONGEST_KEPT_SILENCE_MS }),
+    ...(holdsPrices && !listedWithinTimeline && { leadInPrice: series.periodBaseline }),
     width: CHART_WIDTH,
     height: CHART_HEIGHT,
     padding: CHART_PADDING,
@@ -107,13 +124,23 @@ function renderCard(data: StocksPageData, symbol: string, series: Series | null)
   const runs = geometry.runs
     .map((run) => `<path class="run${run.extended ? " extended" : ""}" d="${run.path}"/>`)
     .join("");
+  const { referenceY } = geometry;
+  const referenceLine =
+    referenceY === null
+      ? ""
+      : `<line class="reference" x1="0" x2="${CHART_WIDTH}" y1="${referenceY}" y2="${referenceY}"/>`;
+  const levelLabels =
+    renderLevelLabel("baseline-label", geometry.baselineY, series.periodBaseline) +
+    (referenceY === null || referencePrice === undefined
+      ? ""
+      : renderLevelLabel("reference-label", referenceY, referencePrice));
   const firstPoint = geometry.hoverPoints[0];
   const listingMark =
     listedWithinTimeline && firstPoint
       ? `<line class="listing" x1="${firstPoint[0] * CHART_WIDTH}" x2="${firstPoint[0] * CHART_WIDTH}" y1="0" y2="${CHART_HEIGHT}"/>`
       : "";
 
-  return `<article class="card ${changeDirection(periodChange)}${isExpanded ? " expanded" : ""}" data-symbol="${escapeHtml(symbol)}">
+  return `<article class="card ${changeDirection(trend)}${isExpanded ? " expanded" : ""}" data-symbol="${escapeHtml(symbol)}">
 <div class="info">
 <header>${renderTitle(query, symbol, series.name)}</header>
 <div class="price">${formatMoney(series.price)}</div>
@@ -121,11 +148,13 @@ function renderCard(data: StocksPageData, symbol: string, series: Series | null)
 </div>
 <div class="plot">
 <div class="readout" aria-hidden="true"></div>
-<svg class="chart" viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(symbol)} price chart" data-baseline="${series.periodBaseline}" data-points="${JSON.stringify(geometry.hoverPoints)}">
+<div class="chart-area">
+${levelLabels}<svg class="chart" viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(symbol)} price chart" data-baseline="${baseline}" data-points="${JSON.stringify(geometry.hoverPoints)}">
 <line class="baseline" x1="0" x2="${CHART_WIDTH}" y1="${geometry.baselineY}" y2="${geometry.baselineY}"/>
-${listingMark}${runs}
+${referenceLine}${listingMark}${runs}
 <line class="cursor" y1="0" y2="${CHART_HEIGHT}"/>
 </svg>
+</div>
 ${renderAxis(data.axis)}
 </div>
 ${
@@ -144,6 +173,7 @@ export function renderStocksPage(data: StocksPageData): string {
   const asOf = asOfTimes.length > 0 ? `<p class="as-of">As of ${formatAsOf(Math.max(...asOfTimes))}</p>` : "";
   return `<main class="stocks" data-period="${data.query.period}">
 <div class="toolbar">${renderPeriods(data.query)}${asOf}</div>
+<a id="set-reference" hidden></a>
 <section class="cards">
 ${data.cards.map((card) => renderCard(data, card.symbol, card.series)).join("\n")}
 </section>

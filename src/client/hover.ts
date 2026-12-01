@@ -1,7 +1,8 @@
-// ABOUTME: Browser script for the Stocks Page: moving the pointer over any chart shows the price at that time on every Card.
+// ABOUTME: Browser script for the Stocks Page: hovering a chart shows that moment's price on every Card, and clicking sets a Reference Price.
 // ABOUTME: Listens on the document so it keeps working after the Page body is swapped by navigation.
 import { changeDirection, changeFrom, formatChange, formatMoney } from "../stocks/core/change";
 import { type HoverPoint, nearestPoint } from "../stocks/core/chart";
+import { encodeStocksQuery, parseStocksQuery } from "../stocks/core/query";
 
 const parsed = new WeakMap<Element, HoverPoint[]>();
 
@@ -62,14 +63,31 @@ function show(at: number): void {
   }
 }
 
-function onPointer(event: PointerEvent): void {
-  const chart = (event.target as Element | null)?.closest?.("svg.chart");
-  if (!chart) {
-    clear();
-    return;
-  }
+function chartUnder(event: MouseEvent): { chart: SVGSVGElement; at: number } | null {
+  const chart = (event.target as Element | null)?.closest?.<SVGSVGElement>("svg.chart");
+  if (!chart) return null;
   const box = chart.getBoundingClientRect();
-  show((event.clientX - box.left) / box.width);
+  return { chart, at: (event.clientX - box.left) / box.width };
+}
+
+function onPointer(event: PointerEvent): void {
+  const under = chartUnder(event);
+  if (under) show(under.at);
+  else clear();
+}
+
+/** Navigates through a link already on the Page, so the change goes through the same swap as every other link. */
+function setReferencePrice(event: MouseEvent): void {
+  if ((event as PointerEvent).pointerType !== "mouse") return;
+  const under = chartUnder(event);
+  const symbol = under?.chart.closest<HTMLElement>(".card")?.dataset.symbol;
+  const point = under ? nearestPoint(pointsOf(under.chart), under.at) : null;
+  const query = parseStocksQuery(new URLSearchParams(location.search));
+  const link = document.querySelector<HTMLAnchorElement>("#set-reference");
+  if (!symbol || !point || !query || !link) return;
+  query.referencePrices[symbol] = point[1];
+  link.href = `/stocks?${encodeStocksQuery(query)}`;
+  link.click();
 }
 
 document.addEventListener("pointermove", onPointer);
@@ -78,3 +96,4 @@ document.addEventListener("pointerup", (event) => {
   if (event.pointerType !== "mouse") clear();
 });
 document.addEventListener("pointercancel", clear);
+document.addEventListener("click", setReferencePrice);

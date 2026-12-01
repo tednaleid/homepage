@@ -18,7 +18,7 @@ export interface Timeline {
 const MONTHS_BACK: Partial<Record<Period, number>> = { "1M": 1, "3M": 3, "1Y": 12, "5Y": 60 };
 
 /** 1W and 1M have hourly prices, so a longer silence across every Card is a night, weekend, or holiday. */
-const LONGEST_KEPT_SILENCE_MS = 90 * 60_000;
+export const LONGEST_KEPT_SILENCE_MS = 90 * 60_000;
 
 function silences(start: number, end: number, times: number[]): Break[] {
   const priced = [...new Set(times)].filter((time) => time >= start && time <= end).sort((a, b) => a - b);

@@ -6,7 +6,12 @@ import { encodeStocksQuery, parseStocksQuery } from "../../src/stocks/core/query
 const parse = (search: string) => parseStocksQuery(new URLSearchParams(search));
 
 test("reads symbols in the order given with the default period", () => {
-  expect(parse("symbols=VT,VTI,VXUS")).toEqual({ symbols: ["VT", "VTI", "VXUS"], period: "1M", expanded: null });
+  expect(parse("symbols=VT,VTI,VXUS")).toEqual({
+    symbols: ["VT", "VTI", "VXUS"],
+    period: "1M",
+    expanded: null,
+    referencePrices: {},
+  });
 });
 
 test("upper-cases symbols and drops duplicates and blanks", () => {
@@ -38,8 +43,38 @@ test("expands only a symbol that is on the Page", () => {
 });
 
 test("writes readable commas and omits defaults", () => {
-  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1M", expanded: null })).toBe("symbols=VT,VTI");
-  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1W", expanded: "VTI" })).toBe(
+  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1M", expanded: null, referencePrices: {} })).toBe(
+    "symbols=VT,VTI",
+  );
+  expect(encodeStocksQuery({ symbols: ["VT", "VTI"], period: "1W", expanded: "VTI", referencePrices: {} })).toBe(
     "symbols=VT,VTI&period=1W&expanded=VTI",
+  );
+});
+
+test("reads a Reference Price written after a symbol with @", () => {
+  const query = parse("symbols=VT@156,VTI,vxus@80.5");
+  expect(query?.symbols).toEqual(["VT", "VTI", "VXUS"]);
+  expect(query?.referencePrices).toEqual({ VT: 156, VXUS: 80.5 });
+});
+
+test("keeps the symbol and drops a Reference Price that is not a positive number", () => {
+  const query = parse("symbols=VT@abc,VTI@-3,VXUS@0,TGT@");
+  expect(query?.symbols).toEqual(["VT", "VTI", "VXUS", "TGT"]);
+  expect(query?.referencePrices).toEqual({});
+});
+
+test("the first mention of a repeated symbol decides its Reference Price", () => {
+  expect(parse("symbols=VT@156,VT@200")?.referencePrices).toEqual({ VT: 156 });
+});
+
+test("writes each Reference Price after its symbol", () => {
+  const query = { symbols: ["VT", "VTI"], period: "1M" as const, expanded: null, referencePrices: { VT: 156.5 } };
+  expect(encodeStocksQuery(query)).toBe("symbols=VT@156.5,VTI");
+});
+
+test("a query survives being written and read back", () => {
+  const query = parse("symbols=VT@156.25,VTI&period=1Y&expanded=VT");
+  expect(parse(encodeStocksQuery(query ?? { symbols: [], period: "1M", expanded: null, referencePrices: {} }))).toEqual(
+    query,
   );
 });

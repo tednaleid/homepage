@@ -8,6 +8,7 @@
   --rule: #e5e7eb;
   --up: #00a63e;
   --down: #e5482d;
+  --reference: #2563eb;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,6 +19,7 @@
     --rule: #2a2e33;
     --up: #00c805;
     --down: #ff5a36;
+    --reference: #6ea8ff;
   }
 }
 * {
@@ -135,6 +137,18 @@ a {
 .change .label {
   color: var(--muted);
 }
+.reference .label {
+  color: var(--reference);
+}
+.clear-reference {
+  margin-left: 6px;
+  padding: 0 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.clear-reference:hover {
+  color: var(--fg);
+}
 .plot {
   position: relative;
 }
@@ -198,6 +212,36 @@ a {
   stroke: var(--muted);
   stroke-width: 1;
   stroke-dasharray: 1 4;
+}
+line.reference {
+  stroke: var(--reference);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+.chart-area {
+  position: relative;
+}
+.baseline-label,
+.reference-label {
+  position: absolute;
+  z-index: 1;
+  padding: 0 4px;
+  transform: translateY(-100%);
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 3px var(--bg),
+    0 0 3px var(--bg);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.baseline-label {
+  right: 0;
+  color: var(--muted);
+}
+.reference-label {
+  left: 0;
+  color: var(--reference);
 }
 .listing {
   stroke: var(--muted);
