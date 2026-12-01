@@ -1,0 +1,151 @@
+// ABOUTME: Tests the Stocks Page end to end against a fake quote source: a URL goes in, HTML comes out.
+// ABOUTME: Covers the redirect for a bare URL, what each Card shows, and how links carry the view state.
+import { expect, test } from "bun:test";
+import { handleStocks } from "../../src/stocks/app/stocksPage";
+import { easternToEpoch } from "../../src/stocks/core/easternTime";
+import type { Period } from "../../src/stocks/core/period";
+import type { Series } from "../../src/stocks/ports/QuoteSource";
+import { FakeQuoteSource } from "../fakes/fakeQuoteSource";
+
+const now = easternToEpoch(2026, 12, 1, 14, 6);
+
+function series(symbol: string, overrides: Partial<Series> = {}): Series {
+  return {
+    symbol,
+    name: `${symbol} Fund`,
+    price: 110,
+    previousClose: 100,
+    periodBaseline: 125,
+    listingDate: easternToEpoch(2001, 5, 31, 0, 0),
+    asOf: now,
+    points: [
+      { time: easternToEpoch(2026, 11, 10, 10, 0), price: 120 },
+      { time: easternToEpoch(2026, 12, 1, 14, 0), price: 110 },
+    ],
+    ...overrides,
+  };
+}
+
+async function page(search: string, quotes: FakeQuoteSource): Promise<string> {
+  const response = await handleStocks(new URL(`https://example.test/stocks${search}`), { quotes, now: () => now });
+  expect(response.status).toBe(200);
+  return response.text();
+}
+
+function card(html: string, symbol: string): string {
+  const symbolAt = html.indexOf(`data-symbol="${symbol}"`);
+  expect(symbolAt).toBeGreaterThan(-1);
+  return html.slice(html.lastIndexOf("<article", symbolAt), html.indexOf("</article>", symbolAt));
+}
+
+const monthOf = (...symbols: string[]) =>
+  symbols.reduce((quotes, symbol) => quotes.add("1M", series(symbol)), new FakeQuoteSource());
+
+test("a URL without symbols redirects to the default Symbols", async () => {
+  const response = await handleStocks(new URL("https://example.test/stocks"), {
+    quotes: new FakeQuoteSource(),
+    now: () => now,
+  });
+  expect(response.status).toBe(302);
+  expect(response.headers.get("Location")).toBe("/stocks?symbols=VT,VTI,VXUS");
+});
+
+test("shows one Card per Symbol in the order given", async () => {
+  const html = await page("?symbols=VXUS,VT", monthOf("VT", "VXUS"));
+  expect(html.indexOf('data-symbol="VXUS"')).toBeLessThan(html.indexOf('data-symbol="VT"'));
+});
+
+test("a Card shows the name, price, Day Change, and labelled Period Change", async () => {
+  const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
+  expect(vt).toContain("VT Fund");
+  expect(vt).toContain("$110.00");
+  expect(vt).toContain("+$10.00 (+10.00%)");
+  expect(vt).toContain("Today");
+  expect(vt).toContain("-$15.00 (-12.00%)");
+  expect(vt).toContain("Past month");
+});
+
+test("a Card is coloured by its Period Change and its Day Change by its own direction", async () => {
+  const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
+  expect(vt).toMatch(/class="card down"/);
+  expect(vt).toMatch(/class="change up">\+\$10\.00/);
+  expect(vt).toMatch(/class="change down">-\$15\.00/);
+});
+
+test("on 1D the Day Change is shown once", async () => {
+  const quotes = new FakeQuoteSource().add("1D", series("VT", { periodBaseline: 100 }));
+  const vt = card(await page("?symbols=VT&period=1D", quotes), "VT");
+  expect(vt.match(/\+\$10\.00/g)).toHaveLength(1);
+});
+
+test("a Symbol that cannot be read gets a Card saying so while the others render", async () => {
+  const html = await page("?symbols=NOPE,VT", monthOf("VT"));
+  expect(card(html, "NOPE")).toContain("No data");
+  expect(card(html, "VT")).toContain("$110.00");
+});
+
+test("asks the quote source for the Period in the URL", async () => {
+  const quotes = new FakeQuoteSource().add("1W", series("VT", { name: "Week Series" }));
+  expect(await page("?symbols=VT&period=1W", quotes)).toContain("Week Series");
+});
+
+test("Period links keep the Symbols and expanded Card, and mark the selected Period", async () => {
+  const html = await page("?symbols=VT,VTI&expanded=VT", monthOf("VT", "VTI"));
+  expect(html).toContain('href="/stocks?symbols=VT,VTI&amp;period=1W&amp;expanded=VT"');
+  expect(html).toContain('href="/stocks?symbols=VT,VTI&amp;expanded=VT" aria-current="page"');
+});
+
+test("a Card's title link expands it, and an expanded Card's title link collapses it", async () => {
+  const html = await page("?symbols=VT,VTI&expanded=VT", monthOf("VT", "VTI"));
+  expect(card(html, "VTI")).toContain('href="/stocks?symbols=VT,VTI&amp;expanded=VTI"');
+  expect(card(html, "VT")).toContain('href="/stocks?symbols=VT,VTI"');
+  expect(html).toMatch(/class="card down expanded" data-symbol="VT"/);
+});
+
+test("an expanded Card adds the previous close and the Period's high and low", async () => {
+  const html = await page("?symbols=VT,VTI&expanded=VT", monthOf("VT", "VTI"));
+  expect(card(html, "VT")).toContain("Previous close");
+  expect(card(html, "VT")).toContain("$120.00");
+  expect(card(html, "VTI")).not.toContain("Previous close");
+});
+
+test("a Symbol listed after the Timeline starts says where its Period Change is measured from", async () => {
+  const listed = easternToEpoch(2026, 11, 19, 0, 0);
+  const quotes = new FakeQuoteSource().add("1M", series("VT", { listingDate: listed }));
+  const vt = card(await page("?symbols=VT", quotes), "VT");
+  expect(vt).toContain("Since Nov 19, 2026");
+  expect(vt).not.toContain("Past month");
+});
+
+test("every Card is drawn on the same Timeline", async () => {
+  const late = [{ time: easternToEpoch(2026, 11, 25, 10, 0), price: 100 }];
+  const quotes = new FakeQuoteSource()
+    .add("ALL", series("OLD", { points: [{ time: easternToEpoch(2001, 5, 31, 0, 0), price: 50 }, ...late] }))
+    .add("ALL", series("YOUNG", { points: late }));
+  const html = await page("?symbols=OLD,YOUNG&period=ALL", quotes);
+  const lastX = (symbol: string) => /data-points="\[.*\[([\d.]+),100,\d+\]\]"/.exec(card(html, symbol))?.[1];
+  expect(lastX("YOUNG")).toBeDefined();
+  expect(lastX("YOUNG")).toBe(lastX("OLD"));
+});
+
+test("escapes text that comes from the provider", async () => {
+  const quotes = new FakeQuoteSource().add("1M", series("VT", { name: "A & <b>B</b>" }));
+  expect(card(await page("?symbols=VT", quotes), "VT")).toContain("A &amp; &lt;b&gt;B&lt;/b&gt;");
+});
+
+test("says when the prices are from and asks search engines not to index the Page", async () => {
+  const html = await page("?symbols=VT", monthOf("VT"));
+  expect(html).toContain("As of Dec 1, 2:06 PM ET");
+  expect(html).toContain('<meta name="robots" content="noindex">');
+});
+
+const periods: Period[] = ["1D", "1W", "1M", "3M", "YTD", "1Y", "5Y", "ALL"];
+test("offers every Period", async () => {
+  const html = await page("?symbols=VT", monthOf("VT"));
+  for (const period of periods) expect(html).toContain(`>${period}</a>`);
+});
+
+test("every Card has time labels under its chart, starting at the origin", async () => {
+  const vt = card(await page("?symbols=VT", monthOf("VT")), "VT");
+  expect(vt).toContain('<div class="axis" aria-hidden="true"><span style="left:0%">Nov 1</span>');
+});
